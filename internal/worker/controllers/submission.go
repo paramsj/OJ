@@ -96,13 +96,24 @@ func (h *Controller) Delete(c *echo.Context) error {
 
 func (h *Controller) Submit(c *echo.Context) error {
 	var req SubmissionRequest
-	if err := c.Bind(req); err != nil {
+	if err := c.Bind(&req); err != nil {
 		return c.String(http.StatusBadRequest, "Malformed request was sent\n")
 	}
 	var instance *vm.VM
-	select {
-	case instance <- main.WarmVMPool:
+	for {
+		select {
+		case instance = <-h.WarmVMPool:
+			// do something
+			fmt.Println(instance)
 
+		default:
+			newVM, err := h.create()
+			// Make the actual request
+			if err != nil {
+				break
+			}
+			h.WarmVMPool <- newVM
+		}
 	}
 }
 
