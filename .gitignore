@@ -79,3 +79,7 @@ vmlinux*
 /logs
 
 firecracker
+
+scratch.ext4
+
+overlay

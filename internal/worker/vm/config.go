@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 
 	"github.com/firecracker-microvm/firecracker-go-sdk"
-	"github.com/firecracker-microvm/firecracker-go-sdk/client/models"
 )
 
 func GetFirecrackerConfig(VMID string) (firecracker.Config, error) {
@@ -20,10 +19,8 @@ func GetFirecrackerConfig(VMID string) (firecracker.Config, error) {
 	return firecracker.Config{
 		SocketPath: sockPath,
 		// KERNEL_PATH/vmlinux
-		KernelImagePath: filepath.Join(os.Getenv("KERNEL_PATH"), "vmlinux"),
-		Drives: []models.Drive{
-			DriveConfig(VMID),
-		},
+		KernelImagePath:   filepath.Join(os.Getenv("KERNEL_PATH"), "vmlinux"),
+		Drives:            DriveConfig(VMID),
 		NetworkInterfaces: NetworkConfig(),
 		MachineCfg:        MachineConfig(),
 		LogPath:           filepath.Join(pwd, "logs", VMID, "firecracker.log"),

@@ -26,7 +26,7 @@ func main() {
 	ctrl := controllers.NewController(newmgr)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go controllers.FillPool(ctx, ctrl)
+	// go controllers.FillPool(ctx, ctrl)
 	e := echo.New()
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())

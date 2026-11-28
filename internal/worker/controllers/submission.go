@@ -131,7 +131,7 @@ func Delete(v *vm.VM) {
 	v.Machine.Wait(context.Background())
 	os.Remove(v.Cfg.SocketPath)
 	os.Remove(v.Cfg.LogPath)
-	os.Remove(filepath.Join("/tmp/rootfs-" + v.UUID + ".ext4"))
+	os.Remove(filepath.Join("/home/jai/Desktop/OJ/overlay/" + v.UUID + ".ext4"))
 
 	if pwd, err := os.Getwd(); err == nil {
 		os.RemoveAll(filepath.Join(pwd, "logs", v.UUID))
@@ -140,10 +140,11 @@ func Delete(v *vm.VM) {
 
 func (h *Controller) create() (*vm.VM, error) {
 	VMID := uuid.NewV4()
-	ROOTFS := filepath.Join(os.Getenv("ROOTFS_PATH"), "rootfs.ext4")
-	vmfs := "/tmp/rootfs-" + VMID.String() + ".ext4"
+	scratchBaseFS := filepath.Join(os.Getenv("ROOTFS_PATH"), "scratch.ext4")
+	overlayFS := "/home/jai/Desktop/OJ/overlay/" + VMID.String() + ".ext4"
+
 	tStart := time.Now()
-	_, err := copyFS(ROOTFS, "/tmp/rootfs-"+VMID.String()+".ext4")
+	_, err := copyFS(scratchBaseFS, overlayFS)
 	timeTaken := time.Since(tStart)
 
 	fmt.Printf("time taken to copy fs %v\n", timeTaken)
@@ -153,27 +154,27 @@ func (h *Controller) create() (*vm.VM, error) {
 
 	cfg, err := vm.GetFirecrackerConfig(VMID.String())
 	if err != nil {
-		os.Remove(vmfs)
+		os.Remove(overlayFS)
 		return nil, err
 	}
 	// comment this for serial console(up)
-	pwd, err := os.Getwd()
+	// pwd, err := os.Getwd()
 
-	stdoutPath := filepath.Join(pwd, "logs", VMID.String(), "stdout.log")
+	// stdoutPath := filepath.Join(pwd, "logs", VMID.String(), "stdout.log")
 
-	stdout, err := os.OpenFile(stdoutPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-	if err != nil {
-		os.Remove(vmfs)
-		return nil, err
-	}
+	// stdout, err := os.OpenFile(stdoutPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	// if err != nil {
+	// 	os.Remove(overlayFS)
+	// 	return nil, err
+	// }
 
-	// stderr will be directed to this file
-	stderrPath := filepath.Join(pwd, "logs", VMID.String(), "stderr.log")
-	stderr, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-	if err != nil {
-		os.Remove(vmfs)
-		return nil, err
-	}
+	// // stderr will be directed to this file
+	// stderrPath := filepath.Join(pwd, "logs", VMID.String(), "stderr.log")
+	// stderr, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	// if err != nil {
+	// 	os.Remove(overlayFS)
+	// 	return nil, err
+	// }
 	// all above
 	ctx := context.Background()
 
@@ -182,20 +183,21 @@ func (h *Controller) create() (*vm.VM, error) {
 	cmd := firecracker.VMCommandBuilder{}.
 		WithBin(BinPath).
 		WithSocketPath(cfg.SocketPath).
-		WithStdout(stdout).
-		WithStderr(stderr).
+		WithStdin(os.Stdin).
+		WithStdout(os.Stdout).
+		WithStderr(os.Stderr).
 		Build(ctx)
 
 	m, err := firecracker.NewMachine(ctx, cfg, firecracker.WithProcessRunner(cmd))
 
 	if err != nil {
 		os.Remove(cfg.SocketPath)
-		os.Remove(filepath.Join("/tmp/rootfs-" + VMID.String() + ".ext4"))
+		os.Remove(overlayFS)
 		return nil, err
 	}
 	if err := m.Start(ctx); err != nil {
 		os.Remove(cfg.SocketPath)
-		os.Remove(filepath.Join("/tmp/rootfs-" + VMID.String() + ".ext4"))
+		os.Remove(overlayFS)
 		return nil, err
 	}
 	ipAddr := m.Cfg.NetworkInterfaces[0].StaticConfiguration.IPConfiguration.IPAddr.IP
