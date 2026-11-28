@@ -2,7 +2,9 @@ package controllers
 
 import (
 	"agentV2/internal/worker/vm"
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -38,7 +40,7 @@ type Controller struct {
 func NewController(m *vm.Manager) *Controller {
 	return &Controller{
 		vms:        m,
-		WarmVMPool: make(chan *vm.VM, 20),
+		WarmVMPool: make(chan *vm.VM, 3),
 	}
 }
 
@@ -89,7 +91,7 @@ func (h *Controller) Delete(c *echo.Context) error {
 	if !ok {
 		return c.String(http.StatusNotFound, "no such VM (already deleted?)")
 	}
-	delete(v)
+	Delete(v)
 	return c.NoContent(http.StatusNoContent)
 
 }
@@ -104,11 +106,18 @@ func (h *Controller) Submit(c *echo.Context) error {
 		select {
 		case instance = <-h.WarmVMPool:
 			// do something
-			fmt.Println(instance)
 
+			defer Delete(instance)
+
+			fmt.Println(instance)
+			// make the actual request here now
+			resp, err := h.callVM(instance, req)
+			if err != nil {
+				return c.String(http.StatusBadGateway, err.Error())
+			}
+			return c.JSON(http.StatusAccepted, resp)
 		default:
 			newVM, err := h.create()
-			// Make the actual request
 			if err != nil {
 				break
 			}
@@ -117,10 +126,16 @@ func (h *Controller) Submit(c *echo.Context) error {
 	}
 }
 
-func delete(v *vm.VM) {
+func Delete(v *vm.VM) {
 	v.Machine.StopVMM()
+	v.Machine.Wait(context.Background())
 	os.Remove(v.Cfg.SocketPath)
+	os.Remove(v.Cfg.LogPath)
 	os.Remove(filepath.Join("/tmp/rootfs-" + v.UUID + ".ext4"))
+
+	if pwd, err := os.Getwd(); err == nil {
+		os.RemoveAll(filepath.Join(pwd, "logs", v.UUID))
+	}
 }
 
 func (h *Controller) create() (*vm.VM, error) {
@@ -193,4 +208,23 @@ func (h *Controller) create() (*vm.VM, error) {
 	h.vms.Add(v)
 
 	return v, nil
+}
+
+func (h *Controller) callVM(vm *vm.VM, req SubmissionRequest) (SubmissionResponse, error) {
+	client := http.Client{Timeout: time.Duration(10) * time.Second}
+	url := fmt.Sprintf("http://%s:1323/submit", vm.IP)
+	data, err := json.Marshal(req)
+	if err != nil {
+		return SubmissionResponse{}, err
+	}
+	resp, err := client.Post(url, "application/json", bytes.NewReader(data))
+	if err != nil {
+		return SubmissionResponse{}, err
+	}
+	defer resp.Body.Close()
+	var res SubmissionResponse
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return SubmissionResponse{}, err
+	}
+	return res, nil
 }

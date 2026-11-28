@@ -10,7 +10,15 @@ func FillPool(ctx context.Context, ctrl *Controller) {
 	for {
 		select {
 		case <-ctx.Done():
-			return
+
+			for {
+				select {
+				case instance := <-ctrl.WarmVMPool:
+					Delete(instance)
+				default:
+					return
+				}
+			}
 		default:
 			newVm, err := ctrl.create()
 			fmt.Printf("%+v\n", newVm)

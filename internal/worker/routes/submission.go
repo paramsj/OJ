@@ -8,6 +8,6 @@ import (
 
 func RegisterSubmissionRoutes(e *echo.Echo, ctrl *controllers.Controller) {
 	e.GET("/start", ctrl.Start)
-	// e.POST("/submit", ctrl.Submit)
+	e.POST("/submit", ctrl.Submit)
 	e.DELETE("/delVM/:id", ctrl.Delete)
 }
