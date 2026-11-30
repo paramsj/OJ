@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -22,20 +23,27 @@ func main() {
 	if err != nil {
 		log.Fatal("ENV is missing, find it!")
 	}
+	cfg, err := vm.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
 	newmgr := vm.NewManager()
-	ctrl := controllers.NewController(newmgr)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	// go controllers.FillPool(ctx, ctrl)
+	ctrl := controllers.NewController(cfg, newmgr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		go controllers.FillPool(ctx, ctrl)
+		defer wg.Done()
+	}()
 	e := echo.New()
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
 
 	routes.RegisterWorkerHealth(e)
 	routes.RegisterSubmissionRoutes(e, ctrl)
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	sc := echo.StartConfig{
 		Address:         ":1323",
@@ -44,5 +52,8 @@ func main() {
 	if err := sc.Start(ctx, e); err != nil {
 		e.Logger.Error("failed to start server", "error", err)
 	}
-
+	wg.Wait()
+	vmcontext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ctrl.FinishAll(vmcontext)
 }

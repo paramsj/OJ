@@ -38,9 +38,13 @@ func CreateSubmission(c *echo.Context) error {
 		return c.String(http.StatusBadRequest, "bad request")
 	}
 
-	tmpDir, err := os.MkdirTemp("", "tmp")
+	if err := os.MkdirAll("/scratch/runs", 0755); err != nil {
+		return c.String(http.StatusInternalServerError, "could not find scratch: "+err.Error())
+	}
+
+	tmpDir, err := os.MkdirTemp("/scratch/runs", "")
 	if err != nil {
-		return c.String(http.StatusBadRequest, "")
+		return c.String(http.StatusInternalServerError, "could not create work dir: "+err.Error())
 	}
 
 	defer os.RemoveAll(tmpDir)
@@ -53,7 +57,7 @@ func CreateSubmission(c *echo.Context) error {
 	}
 
 	compileCmd := exec.Command("g++", filePath, "-o", execPath)
-
+	compileCmd.Env = append(os.Environ(), "TMPDIR=/scratch")
 	if compileOut, err := compileCmd.CombinedOutput(); err != nil {
 		return c.JSON(http.StatusInternalServerError, SubmissionResponse{
 			Stderr: string(compileOut),
@@ -62,14 +66,14 @@ func CreateSubmission(c *echo.Context) error {
 
 	var execStdOut, execStdErr bytes.Buffer
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*(time.Duration(req.TimeAllowed)))
+	ctx, cancel := context.WithTimeout(context.Background(), (time.Duration(req.TimeAllowed * float64(time.Second))))
 	defer cancel()
 	runCmd := exec.CommandContext(ctx, execPath)
 
 	runCmd.Stdout = &execStdOut
 	runCmd.Stderr = &execStdErr
 	runCmd.Stdin = strings.NewReader(req.Input)
-
+	runCmd.Dir = tmpDir
 	start := time.Now()
 	err = runCmd.Run()
 	elapsedTime := time.Since(start)

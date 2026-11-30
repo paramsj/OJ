@@ -13,9 +13,9 @@ set -o allexport
 source "$PROJECT_ROOT/.env"
 set +o allexport
 
-mkdir -p "${ROOTFS_PATH}"
+ROOTFS="${ROOTFS_PATH}"
+mkdir -p "$(dirname "$ROOTFS")"
  
-ROOTFS="${ROOTFS_PATH}/rootfs.ext4"
 dd if=/dev/zero of="$ROOTFS" bs=1M count=1000
 mkfs.ext4 "$ROOTFS"
 

@@ -39,7 +39,18 @@ func (m *Manager) Delete(UUID string) (*VM, bool) {
 		delete(m.VMPool, UUID)
 		return key, ok
 	}
-
 	return nil, false
 
+}
+
+func (m *Manager) VmList() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	l := make([]string, 0, len(m.VMPool))
+
+	for key, _ := range m.VMPool {
+		l = append(l, key)
+	}
+	return l
 }

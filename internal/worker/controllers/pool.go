@@ -8,25 +8,20 @@ import (
 
 func FillPool(ctx context.Context, ctrl *Controller) {
 	for {
+		newVm, err := ctrl.create()
+		if err != nil {
+			select {
+			case <-time.After(1 * time.Second):
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		fmt.Printf("%+v\n", newVm)
 		select {
+		case ctrl.WarmVMPool <- newVm:
 		case <-ctx.Done():
-
-			for {
-				select {
-				case instance := <-ctrl.WarmVMPool:
-					Delete(instance)
-				default:
-					return
-				}
-			}
-		default:
-			newVm, err := ctrl.create()
-			fmt.Printf("%+v\n", newVm)
-			if err != nil {
-				time.Sleep(1 * time.Second)
-			} else {
-				ctrl.WarmVMPool <- newVm
-			}
+			return
 		}
 	}
 }
