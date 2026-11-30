@@ -55,40 +55,13 @@ func envOrDefault(key string, fallback string) string {
 }
 
 func GetFirecrackerConfig(cfg *Config, VMID string) (firecracker.Config, error) {
-	sockPath, err := getSocketPath(cfg.SocketDir, VMID)
-	if err != nil {
-		return firecracker.Config{}, err
-	}
-	logPath, err := getLogPath(cfg.LogDir, VMID)
-	if err != nil {
-		return firecracker.Config{}, err
-	}
-
 	return firecracker.Config{
-		SocketPath:        sockPath,
+		SocketPath:        filepath.Join(cfg.SocketDir, VMID, "firecracker.sock"),
 		KernelImagePath:   cfg.KernelPath,
 		Drives:            DriveConfig(cfg, VMID),
 		NetworkInterfaces: NetworkConfig(),
 		MachineCfg:        MachineConfig(),
-		LogPath:           logPath,
+		LogPath:           filepath.Join(cfg.LogDir, VMID, "firecracker.log"),
 		LogLevel:          "Debug",
 	}, nil
-}
-
-func getSocketPath(socketDir string, VMID string) (string, error) {
-	vmDir := filepath.Join(socketDir, VMID)
-	if err := os.MkdirAll(vmDir, 0755); err != nil {
-		return "", err
-	}
-	socketPath := filepath.Join(vmDir, "firecracker.sock")
-	return socketPath, nil
-}
-
-func getLogPath(logDir string, VMID string) (string, error) {
-	vmDir := filepath.Join(logDir, VMID)
-	if err := os.MkdirAll(vmDir, 0755); err != nil {
-		return "", err
-	}
-	socketPath := filepath.Join(vmDir, "firecracker.log")
-	return socketPath, nil
 }

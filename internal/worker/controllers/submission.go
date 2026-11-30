@@ -51,7 +51,7 @@ func NewController(cfg *vm.Config, m *vm.Manager) *Controller {
 func (h *Controller) Start(c *echo.Context) error {
 	v, err := h.create()
 	if err != nil {
-		return c.String(http.StatusInternalServerError, "The VM was not created :(")
+		return c.String(http.StatusInternalServerError, "The VM was not created :( -> Reason : "+err.Error())
 	}
 	return c.String(http.StatusOK, v.IP.String())
 }
@@ -88,7 +88,7 @@ func (h *Controller) Delete(c *echo.Context) error {
 	VMID, err := echo.PathParam[string](c, "id")
 
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid VM ID")
+		return echo.NewHTTPError(http.StatusBadRequest, "Could not delete the VM : "+err.Error())
 	}
 
 	v, ok := h.vms.Delete(VMID)
@@ -103,7 +103,7 @@ func (h *Controller) Delete(c *echo.Context) error {
 func (h *Controller) Submit(c *echo.Context) error {
 	var req SubmissionRequest
 	if err := c.Bind(&req); err != nil {
-		return c.String(http.StatusBadRequest, "Malformed request was sent\n")
+		return c.String(http.StatusBadRequest, "Malformed request was sent : "+err.Error())
 	}
 	var instance *vm.VM
 
@@ -113,7 +113,7 @@ func (h *Controller) Submit(c *echo.Context) error {
 		// make the actual request here now
 		resp, err := h.callVM(instance, req)
 		if err != nil {
-			return c.String(http.StatusBadGateway, err.Error())
+			return c.String(http.StatusBadGateway, "could not call the VM for code submission : "+err.Error())
 		}
 		return c.JSON(http.StatusAccepted, resp)
 	case <-c.Request().Context().Done():
@@ -138,10 +138,10 @@ func Delete(v *vm.VM) {
 	}
 
 	if v.UUID != "" {
-		if err := os.RemoveAll(filepath.Join(os.Getenv("LOG_DIR"), v.UUID)); err != nil {
+		if err := os.RemoveAll(v.Cfg.LogPath); err != nil {
 			log.Printf("remove log dir %s: %v", v.UUID, err)
 		}
-		if err := os.RemoveAll(filepath.Join(os.Getenv("SOCKET_DIR"), v.UUID)); err != nil {
+		if err := os.RemoveAll(v.Cfg.SocketPath); err != nil {
 			log.Printf("remove socket dir %s: %v", v.UUID, err)
 		}
 	}
@@ -159,12 +159,22 @@ func (h *Controller) create() (*vm.VM, error) {
 	cfg, err := vm.GetFirecrackerConfig(h.cfg, VMID.String())
 
 	if err != nil {
-		log.Printf("Could not get the firecracker config struct ready :%v", err)
 		return nil, err
 	}
-
+	v := &vm.VM{
+		UUID: VMID.String(),
+		Cfg:  cfg,
+	}
+	vmReady := 0
 	// 0 index is ROOT, 1 index is Scratch
 	// 0 -> /dev/vda , 1 -> /dev/vdb
+
+	defer func() {
+		if vmReady == 0 {
+			Delete(v)
+		}
+	}()
+
 	tStart := time.Now()
 	_, err = copyFS(h.cfg.ScratchBase, *cfg.Drives[1].PathOnHost)
 	timeTaken := time.Since(tStart)
@@ -172,25 +182,30 @@ func (h *Controller) create() (*vm.VM, error) {
 	fmt.Printf("time taken to copy fs %v\n", timeTaken)
 
 	if err != nil {
-		os.Remove(*cfg.Drives[1].PathOnHost)
-		return nil, err
+		return nil, fmt.Errorf("There was an issue copying the scratchpad : %v\n", err)
 	}
+	if err := os.MkdirAll(filepath.Dir(cfg.SocketPath), 0755); err != nil {
+		return nil, fmt.Errorf("creating socket dir : %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(cfg.LogPath), 0755); err != nil {
+		return nil, fmt.Errorf("creating log dir : %w", err)
+	}
+
 	// comment this for serial console(up)
 
 	stdoutPath := filepath.Join(h.cfg.LogDir, VMID.String(), "stdout.log")
 
 	stdout, err := os.OpenFile(stdoutPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
-		os.Remove(*cfg.Drives[1].PathOnHost)
-		return nil, err
+		return nil, fmt.Errorf("stdout log err : %w", err)
 	}
 	defer stdout.Close()
 	// stderr will be directed to this file
 	stderrPath := filepath.Join(h.cfg.LogDir, VMID.String(), "stderr.log")
 	stderr, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
-		os.Remove(*cfg.Drives[1].PathOnHost)
-		return nil, err
+		return nil, fmt.Errorf("stderr log err : %w", err)
 	}
 	defer stderr.Close()
 	// all above
@@ -208,24 +223,16 @@ func (h *Controller) create() (*vm.VM, error) {
 	m, err := firecracker.NewMachine(ctx, cfg, firecracker.WithProcessRunner(cmd))
 
 	if err != nil {
-		os.Remove(cfg.SocketPath)
-		os.Remove(*cfg.Drives[1].PathOnHost)
-		return nil, err
+		return nil, fmt.Errorf("At machine creation : %w", err)
 	}
 	if err := m.Start(ctx); err != nil {
-		os.Remove(cfg.SocketPath)
-		os.Remove(*cfg.Drives[1].PathOnHost)
-		return nil, err
+		return nil, fmt.Errorf("Unable to start the VM : %w", err)
 	}
 	ipAddr := m.Cfg.NetworkInterfaces[0].StaticConfiguration.IPConfiguration.IPAddr.IP
-	v := &vm.VM{
-		UUID:    VMID.String(),
-		IP:      ipAddr,
-		Machine: m,
-		Cfg:     cfg,
-	}
+	v.IP = ipAddr
+	v.Machine = m
 	h.vms.Add(v)
-
+	vmReady = 1
 	return v, nil
 }
 
