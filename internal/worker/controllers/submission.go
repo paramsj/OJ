@@ -49,7 +49,7 @@ func NewController(cfg *vm.Config, m *vm.Manager) *Controller {
 }
 
 func (h *Controller) Start(c *echo.Context) error {
-	v, err := h.create()
+	v, err := h.Create()
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "The VM was not created :( -> Reason : "+err.Error())
 	}
@@ -153,7 +153,7 @@ func Delete(v *vm.VM) {
 	}
 }
 
-func (h *Controller) create() (*vm.VM, error) {
+func (h *Controller) Create() (*vm.VM, error) {
 	VMID := uuid.NewV4()
 
 	cfg, err := vm.GetFirecrackerConfig(h.cfg, VMID.String())
@@ -271,4 +271,95 @@ func (h *Controller) FinishAll(ctx context.Context) {
 	}
 	wg.Wait()
 
+}
+
+func (h *Controller) CreateAndSubmit(c *echo.Context) error {
+	VMID := uuid.NewV4()
+
+	cfg, err := vm.GetFirecrackerConfig(h.cfg, VMID.String())
+
+	if err != nil {
+		return err
+	}
+	v := &vm.VM{
+		UUID: VMID.String(),
+		Cfg:  cfg,
+	}
+	vmReady := 0
+	// 0 index is ROOT, 1 index is Scratch
+	// 0 -> /dev/vda , 1 -> /dev/vdb
+
+	defer func() {
+		if vmReady == 0 {
+			Delete(v)
+		}
+	}()
+
+	tStart := time.Now()
+	_, err = copyFS(h.cfg.ScratchBase, *cfg.Drives[1].PathOnHost)
+	timeTaken := time.Since(tStart)
+
+	fmt.Printf("time taken to copy fs %v\n", timeTaken)
+
+	if err != nil {
+		return fmt.Errorf("There was an issue copying the scratchpad : %v\n", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.SocketPath), 0755); err != nil {
+		return fmt.Errorf("creating socket dir : %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(cfg.LogPath), 0755); err != nil {
+		return fmt.Errorf("creating log dir : %w", err)
+	}
+
+	// comment this for serial console(up)
+
+	stdoutPath := filepath.Join(h.cfg.LogDir, VMID.String(), "stdout.log")
+
+	stdout, err := os.OpenFile(stdoutPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return fmt.Errorf("stdout log err : %w", err)
+	}
+	defer stdout.Close()
+	// stderr will be directed to this file
+	stderrPath := filepath.Join(h.cfg.LogDir, VMID.String(), "stderr.log")
+	stderr, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return fmt.Errorf("stderr log err : %w", err)
+	}
+	defer stderr.Close()
+	// all above
+	ctx := context.Background()
+
+	BinPath := h.cfg.FirecrackerBinary
+	fmt.Println("firecracker binary is at", BinPath)
+	cmd := firecracker.VMCommandBuilder{}.
+		WithBin(BinPath).
+		WithSocketPath(cfg.SocketPath).
+		WithStdout(stdout).
+		WithStderr(stderr).
+		Build(ctx)
+
+	m, err := firecracker.NewMachine(ctx, cfg, firecracker.WithProcessRunner(cmd))
+
+	if err != nil {
+		return fmt.Errorf("At machine creation : %w", err)
+	}
+	if err := m.Start(ctx); err != nil {
+		return fmt.Errorf("Unable to start the VM : %w", err)
+	}
+	ipAddr := m.Cfg.NetworkInterfaces[0].StaticConfiguration.IPConfiguration.IPAddr.IP
+	v.IP = ipAddr
+	v.Machine = m
+
+	var req SubmissionRequest
+	if err := c.Bind(&req); err != nil {
+		return c.String(http.StatusBadRequest, "Malformed request was sent : "+err.Error())
+	}
+	resp, err := h.callVM(v, req)
+
+	if err != nil {
+		return c.String(http.StatusBadGateway, "could not call the VM for code submission : "+err.Error())
+	}
+	return c.JSON(http.StatusOK, resp)
 }

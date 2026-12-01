@@ -8,7 +8,7 @@ import (
 
 func FillPool(ctx context.Context, ctrl *Controller) {
 	for {
-		newVm, err := ctrl.create()
+		newVm, err := ctrl.Create()
 		if err != nil {
 			select {
 			case <-time.After(1 * time.Second):
