@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"agentV2/internal/types"
 	"bytes"
 	"context"
 	"net/http"
@@ -14,25 +15,10 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-type SubmissionRequest struct {
-	Language    string  `json:"language"`
-	Code        string  `json:"code"`
-	Input       string  `json:"input"`
-	TimeAllowed float64 `json:"timeAllowed"`
-}
-
-type SubmissionResponse struct {
-	Verdict   string  `json:"verdict"`
-	Stdout    string  `json:"stdout"`
-	Stderr    string  `json:"stderr"`
-	TimeTaken float64 `json:"timetaken"`
-	MemUsage  int64   `json:"memusage"`
-}
-
 // Verdict for now is Sucess/Fail/Time Limit Exceeded/ idk how to enforce MLEs
 
 func CreateSubmission(c *echo.Context) error {
-	var req SubmissionRequest
+	var req types.SubmissionRequest
 
 	if err := c.Bind(&req); err != nil {
 		return c.String(http.StatusBadRequest, "bad request")
@@ -59,7 +45,7 @@ func CreateSubmission(c *echo.Context) error {
 	compileCmd := exec.Command("g++", filePath, "-o", execPath)
 	compileCmd.Env = append(os.Environ(), "TMPDIR=/scratch")
 	if compileOut, err := compileCmd.CombinedOutput(); err != nil {
-		return c.JSON(http.StatusInternalServerError, SubmissionResponse{
+		return c.JSON(http.StatusInternalServerError, types.SubmissionResponse{
 			Stderr: string(compileOut),
 		})
 	}
@@ -88,7 +74,7 @@ func CreateSubmission(c *echo.Context) error {
 	}
 
 	if ctx.Err() == context.DeadlineExceeded {
-		return c.JSON(http.StatusOK, SubmissionResponse{
+		return c.JSON(http.StatusOK, types.SubmissionResponse{
 			Verdict:   "TLE",
 			Stdout:    execStdOut.String(),
 			Stderr:    stderrStr,
@@ -97,7 +83,7 @@ func CreateSubmission(c *echo.Context) error {
 		})
 	}
 
-	return c.JSON(http.StatusOK, SubmissionResponse{
+	return c.JSON(http.StatusOK, types.SubmissionResponse{
 		Verdict:   "Success",
 		Stdout:    execStdOut.String(),
 		Stderr:    stderrStr,

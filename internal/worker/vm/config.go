@@ -18,8 +18,6 @@ type Config struct {
 	SocketDir         string
 }
 
-// scratch base is the one whose copy will be made
-// overlay is the perVM scratch
 func Load() (*Config, error) {
 	baseDir := os.Getenv("PROJECT_ROOT")
 

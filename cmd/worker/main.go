@@ -2,13 +2,13 @@ package main
 
 import (
 	"agentV2/internal/worker/controllers"
+	"agentV2/internal/worker/pool"
 	"agentV2/internal/worker/routes"
 	"agentV2/internal/worker/vm"
 	"context"
 	"log"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 
@@ -27,17 +27,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	newmgr := vm.NewManager()
-	ctrl := controllers.NewController(cfg, newmgr)
+
+	pool := pool.New(cfg, 3) // <--- set the size using ts
+
+	ctrl := controllers.NewSubmissionController(pool)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		go controllers.FillPool(ctx, ctrl)
-		defer wg.Done()
-	}()
+	pool.Start(ctx)
+
 	e := echo.New()
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
@@ -52,8 +51,8 @@ func main() {
 	if err := sc.Start(ctx, e); err != nil {
 		e.Logger.Error("failed to start server", "error", err)
 	}
-	wg.Wait()
-	vmcontext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	vmcontext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ctrl.FinishAll(vmcontext)
+
+	pool.Shutdown(vmcontext)
 }

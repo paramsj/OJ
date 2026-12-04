@@ -6,8 +6,6 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-func RegisterSubmissionRoutes(e *echo.Echo, ctrl *controllers.Controller) {
-	e.GET("/start", ctrl.Start)
+func RegisterSubmissionRoutes(e *echo.Echo, ctrl *controllers.SubmissionController) {
 	e.POST("/submit", ctrl.Submit)
-	e.DELETE("/delVM/:id", ctrl.Delete)
 }
